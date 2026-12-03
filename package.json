@@ -1,0 +1,35 @@
+{
+  "name": "zsplayer",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "node build.mjs",
+    "preview": "node server.mjs --dist",
+    "check": "node --check src/zs-player.js && node --check server.mjs && node --check build.mjs && node --check music.mjs && node --check cli.mjs && node --check src/language.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "description": "A framework-free music player web component",
+  "exports": {
+    ".": "./src/zs-player.js"
+  },
+  "files": [
+    "src",
+    "public/record.svg",
+    "music.mjs",
+    "cli.mjs"
+  ],
+  "bin": {
+    "zsplayer-scan": "./music.mjs",
+    "zsply": "./cli.mjs"
+  },
+  "license": "MIT",
+  "keywords": [
+    "music",
+    "audio",
+    "web-component",
+    "player"
+  ]
+}

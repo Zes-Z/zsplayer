@@ -1,0 +1,12 @@
+import { cp, mkdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { writeManifest } from './music.mjs';
+const root = path.dirname(fileURLToPath(import.meta.url));
+const dist = path.join(root, 'dist');
+await rm(dist, { recursive: true, force: true });
+await mkdir(dist);
+for (const file of ['index.html', 'src', 'public']) await cp(path.join(root, file), path.join(dist, file), { recursive: true });
+await cp(process.env.MUSIC_DIR || path.join(root, 'public/music'), path.join(dist, 'music'), { recursive: true });
+await writeManifest(path.join(dist, 'music'));
+console.log('Built dist/.');
