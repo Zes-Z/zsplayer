@@ -6,6 +6,7 @@ const icons = {
   previous: '<path d="M6 5v14M19 5 8 12l11 7z"/>', next: '<path d="M18 5v14M5 5l11 7-11 7z"/>',
   lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/>',
 };
+const hints = {zh:'单击播放/暂停，右键/长按锁定/解锁样式',en:'Click to play or pause; right-click or long-press to lock or unlock',ja:'クリックで再生・一時停止、右クリック・長押しで表示を固定・解除',fr:'Cliquez pour lire ou mettre en pause ; clic droit ou appui long pour verrouiller ou déverrouiller'};
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
 const text = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const time = (seconds) => Number.isFinite(seconds) ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}` : '0:00';
@@ -51,14 +52,14 @@ export class ZsPlayer extends HTMLElement {
   }
   attributeChangedCallback() { if (this.ready) { this.updateTrackLabels(); this.updatePlayback(); if (!this.$('.menu').hidden && this.menuPoint) this.openMenu(this.menuPoint.x, this.menuPoint.y, this.menuView); } }
   render() {
-    this.shadowRoot.innerHTML = `<link rel="stylesheet" href="${stylesheet}">
+    this.shadowRoot.innerHTML = `<style>.shell,.notice,.menu{visibility:hidden}</style><link rel="stylesheet" href="${stylesheet}">
       <div class="shell"><div class="surface"></div>
       <div class="info" tabindex="0" aria-label="Music information">
         <span class="title"><span data-title>${this.strings.loading}</span><span class="artist" data-artist></span></span>
         <div class="lyric" data-lyric></div>
         <div class="timeline"><span class="time" data-time>0:00 / 0:00</span><input class="seek" type="range" min="0" max="1000" value="0" aria-label="${this.strings.seek}"><button class="skip" data-previous type="button" aria-label="${this.strings.previous}">${svg('previous')}</button><button class="skip" data-next type="button" aria-label="${this.strings.next}">${svg('next')}</button></div>
       </div>
-      <button class="disc" type="button" aria-label="${this.strings.play}" aria-pressed="false">
+      <button class="disc" type="button" title="${hints[this.getAttribute('lang')] || hints.zh}" aria-label="${this.strings.play}" aria-pressed="false">
         <span class="art"><img alt="" src="${fallbackCover}"></span>
         <span class="disc-control">${svg('play')}</span>
         <span class="lock-mark" hidden>${svg('lock')}</span>
@@ -88,7 +89,7 @@ export class ZsPlayer extends HTMLElement {
     this.listen(this.$('.art img'), 'error', (event) => { if (event.target.src !== fallbackCover) event.target.src = fallbackCover; });
     for (const target of [this.$('.disc'), this.$('.info')]) {
       this.listen(target, 'pointerdown', (event) => {
-        if (event.pointerType === 'mouse' || event.target.closest('input, button') || event.button !== 0) return;
+        if (event.pointerType === 'mouse' || (target !== this.$('.disc') && event.target.closest('input, button')) || event.button !== 0) return;
         this.touchStart = {x:event.clientX,y:event.clientY,disc:target === this.$('.disc')};
         this.longFired = false;
         clearTimeout(this.pressTimer);
@@ -191,11 +192,11 @@ export class ZsPlayer extends HTMLElement {
     if(ended && this.mode==='repeat'){this.audio.currentTime=0;this.play();return;}
     let index=this.trackIndex+1;
     if(this.mode==='shuffle'&&this.tracks.length>1){index=Math.floor(Math.random()*(this.tracks.length-1));if(index>=this.trackIndex)index++;}
-    if(index>=this.tracks.length){if(ended){this.audio.currentTime=0;this.save();return;}index=0;}
+    if(index>=this.tracks.length)index=0;
     this.trackIndex=index;this.loadTrack(true);
   }
   previous(){if(!this.tracks.length)return;this.trackIndex=(this.trackIndex-1+this.tracks.length)%this.tracks.length;this.loadTrack(true);}
-  updateTrackLabels(){if(!this.$)return;this.$('[data-title]').textContent=this.track?.title||this.strings.empty;this.$('[data-artist]').textContent=this.track?.artist?` · ${this.track.artist}`:'';this.$('.seek').setAttribute('aria-label',this.strings.seek);this.$('[data-previous]').setAttribute('aria-label',this.strings.previous);this.$('[data-next]').setAttribute('aria-label',this.strings.next);this.updateProgress();}
+  updateTrackLabels(){if(!this.$)return;this.$('[data-title]').textContent=this.track?.title||this.strings.empty;this.$('[data-artist]').textContent=this.track?.artist?` · ${this.track.artist}`:'';this.$('.disc').title=hints[this.getAttribute('lang')] || hints.zh;this.$('.seek').setAttribute('aria-label',this.strings.seek);this.$('[data-previous]').setAttribute('aria-label',this.strings.previous);this.$('[data-next]').setAttribute('aria-label',this.strings.next);this.updateProgress();}
   updatePlayback(){this.toggleAttribute('playing',!this.audio.paused);this.$('.disc-control').innerHTML=svg(this.audio.paused?'play':'pause');this.$('.disc').setAttribute('aria-label',this.audio.paused?this.strings.play:this.strings.pause);this.$('.disc').setAttribute('aria-pressed',String(!this.audio.paused));}
   updateProgress(){
     if(!this.$)return;
@@ -216,7 +217,7 @@ export class ZsPlayer extends HTMLElement {
     let html='';
     if(view==='main'){
       html=`<div class="menu-heading">${s.modes}</div>`+['sequential','shuffle','repeat'].map((mode)=>button(s[mode],`mode:${mode}`,`role="menuitemradio" aria-checked="${this.mode===mode}"`)).join('');
-      html+=`<div class="separator"></div>${button(s.lists+' ›','lists')}${button(this.locked?s.unlock:s.lock,'lock')}${button(s.lockMini,'lock-mini')}`;
+      html+=`<div class="separator"></div>${button(s.lists+' ›','lists')}`;
       if(this.track?.source)html+=`<a class="credit" href="${text(this.track.source)}" target="_blank" rel="noopener noreferrer">${text(this.track.credit||this.track.artist)} ↗</a>`;
     }else if(view==='lists'){
       html=button('‹ '+s.back,'back')+this.playlists.map((list,index)=>button(list.title,`list:${index}`,`aria-checked="${this.listIndex===index}"`)).join('');
@@ -239,8 +240,6 @@ export class ZsPlayer extends HTMLElement {
     if(kind==='back'){this.openMenu(x,y);return;}
     if(kind==='mode'){this.mode=a;this.save();this.openMenu(x,y);return;}
     if(kind==='track'){this.listIndex=Number(a);this.trackIndex=Number(b);this.loadTrack(true);}
-    if(kind==='lock-mini'){this.locked=false;this.expand(false);this.toggleLock();}
-    if(kind==='lock')this.toggleLock();
     this.closeMenu();
   }
   closeMenu(){if(!this.$||this.$('.menu').hidden)return;this.$('.menu').hidden=true;if(!this.matches(':hover'))this.expand(false);}
