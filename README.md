@@ -21,6 +21,7 @@ pnpm add zsplayer
 ```
 
 此命令需要先将 `zsplayer` 发布到 npm；本地开发可使用 `pnpm add /组件目录/zsplayer-0.1.0.tgz` 安装打包文件。
+在组件仓库中运行 `npm pack` 可生成该文件，打包时会编译 TypeScript。
 
 在项目入口导入组件，然后在页面中放置标签：
 
@@ -51,16 +52,19 @@ import 'zsplayer';
 
 `lang` 支持 `zh`、`en`、`ja`、`fr`，`theme` 支持 `light`、`dark`。可通过 `--zp-accent`、`--zp-bg`、`--zp-text`、`--zp-muted`、`--zp-border` 自定义颜色，使用 CSS 的 `right`、`bottom` 定位。播放器使用 Shadow DOM 和原生 Audio。
 
+TypeScript 项目可从 `zsplayer` 导入 `ZsPlayer`、`Manifest`、`Playlist`、`Track` 和 `TrackChangeEvent` 类型。切歌时组件会派发 `zsplayer:trackchange` 事件，曲目信息位于 `event.detail.track`。修改 `src` 会重新加载歌单。
+
 ## 本地展示
 
 ```sh
-pnpm dev
-pnpm check
-pnpm build
-pnpm preview
+npm ci
+npm run dev
+npm run check
+npm run build
+npm run preview
 ```
 
-Node >= 22。开发服务器读取本项目 `public/music`，并动态扫描，无需生成文件；默认地址为 http://localhost:5178。可使用 `PORT` 和 `MUSIC_DIR` 环境变量。仅 `pnpm build` 创建 `dist`，用于静态部署。
+需要 Node.js 22 或更高版本。开发服务器动态扫描 `public/music`，默认地址为 [localhost:5178](http://localhost:5178)。可用 `PORT` 修改端口，也可在开发和构建时用 `MUSIC_DIR` 指定音乐目录。开发服务器启动时会编译 TypeScript。编辑 TypeScript 时可另开终端运行 `npm run watch`，修改样式或默认封面后运行 `npm run compile`，再刷新浏览器。构建生成的 `dist/` 可直接静态部署，`npm run preview` 会预览该目录。
 
 点击圆盘播放或暂停，悬停展开信息；右键圆盘锁定外观，右键信息区打开歌单和播放模式菜单；上一首、下一首按钮位于进度条旁。播放器使用浏览器的默认音量，由系统或浏览器控制。手机上可滑动展开、收起，长按打开菜单或锁定。支持歌词同步和键盘操作。
 

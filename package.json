@@ -3,27 +3,39 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "node server.mjs",
-    "build": "node build.mjs",
-    "preview": "node server.mjs --dist",
-    "check": "node --check src/zs-player.js && node --check server.mjs && node --check build.mjs && node --check music.mjs && node --check cli.mjs && node --check src/language.js"
+    "dev": "npm run compile && node .build/scripts/server.mjs",
+    "build": "npm run compile && node .build/scripts/build.mjs",
+    "preview": "node .build/scripts/server.mjs --dist",
+    "check": "tsc --noEmit",
+    "compile": "tsc && node .build/scripts/assets.mjs",
+    "watch": "tsc --watch",
+    "prepack": "npm run build"
   },
   "engines": {
     "node": ">=22"
   },
   "description": "A framework-free music player web component",
   "exports": {
-    ".": "./src/zs-player.js"
+    ".": {
+      "types": "./dist/src/zs-player.d.ts",
+      "default": "./dist/src/zs-player.js"
+    }
   },
   "files": [
-    "src",
-    "public/record.svg",
-    "music.mjs",
-    "cli.mjs"
+    "dist/src/zs-player.*",
+    "dist/src/lyrics.*",
+    "dist/src/manifest.*",
+    "dist/src/player-assets.js",
+    "dist/src/player-view.*",
+    "dist/src/strings.*",
+    "dist/public/record.svg",
+    ".build/scripts/cli.mjs",
+    ".build/scripts/music.mjs",
+    ".build/src/manifest.js"
   ],
   "bin": {
-    "zsplayer-scan": "./music.mjs",
-    "zsply": "./cli.mjs"
+    "zsplayer-scan": "./.build/scripts/music.mjs",
+    "zsply": "./.build/scripts/cli.mjs"
   },
   "license": "MIT",
   "keywords": [
@@ -31,5 +43,9 @@
     "audio",
     "web-component",
     "player"
-  ]
+  ],
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "~5.9.3"
+  }
 }

@@ -28,11 +28,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      # 项目没有第三方依赖，直接使用 Node.js 构建
       - name: Setup Node
         uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
+
+      - name: Install build dependencies
+        run: npm ci
 
       - name: Check
         run: npm run check
