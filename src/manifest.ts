@@ -29,13 +29,32 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
+export const audioExtension = /\.(mp3|m4a|aac|ogg|opus|wav|flac|webm)$/i;
+
+export function trackLabels(title: string, artist: string, url: string): Pick<Track, 'title' | 'artist'> {
+  const original = { title, artist };
+  if (artist || !title.includes(' - ')) return original;
+
+  // Only split a scanner's default filename, never a separately edited title.
+  const filename = url.split(/[?#]/, 1)[0]?.split('/').at(-1) ?? '';
+  if (!audioExtension.test(filename)) return original;
+  try {
+    if (decodeURIComponent(filename).replace(audioExtension, '') !== title) return original;
+  } catch {
+    return original;
+  }
+
+  const [singer, song, extra] = title.split(' - ', 3).map(part => part.trim());
+  if (!singer || !song || extra !== undefined || /^\d+$/.test(singer)) return original;
+  return { title: song, artist: singer };
+}
+
 function parseTrack(value: unknown): Track | undefined {
   if (!isRecord(value) || typeof value.url !== 'string' || !value.url.trim()) return;
   return {
     ...value,
     id: asString(value.id) || value.url,
-    title: asString(value.title) ?? '',
-    artist: asString(value.artist) ?? '',
+    ...trackLabels(asString(value.title) ?? '', asString(value.artist) ?? '', value.url),
     url: value.url,
     cover: asString(value.cover),
     lrc: asString(value.lrc),

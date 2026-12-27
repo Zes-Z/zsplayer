@@ -4,9 +4,7 @@ import { realpathSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isRecord, parseManifest, type Manifest, type Track } from '../src/manifest.js';
-
-const audioExtension = /\.(mp3|m4a|aac|ogg|opus|wav|flac|webm)$/i;
+import { audioExtension, isRecord, parseManifest, trackLabels, type Manifest, type Track } from '../src/manifest.js';
 
 function assetURL(relative: string): string {
   return `./${relative.split('/').map(encodeURIComponent).join('/')}`;
@@ -59,12 +57,12 @@ export async function scanMusic(root: string): Promise<Manifest> {
 
       const stem = entry.name.replace(audioExtension, '');
       const previous = previousTracks.get(rel);
+      const url = assetURL(rel);
       const track: Track = {
         ...previous,
         id: rel,
-        title: previous?.title || stem,
-        artist: previous?.artist || '',
-        url: assetURL(rel),
+        ...trackLabels(previous?.title || stem, previous?.artist || '', url),
+        url,
       };
       const lrc = `${stem}.lrc`;
       const cover = [`${stem}.jpg`, `${stem}.png`, `${stem}.webp`, 'cover.jpg', 'cover.png', 'cover.webp', 'cover.svg']

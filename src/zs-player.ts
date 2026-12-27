@@ -1,7 +1,7 @@
 import { lyricAt, parseLrc, type Lyric } from './lyrics.js';
 import { isRecord, parseManifest, type Playlist, type Track } from './manifest.js';
 import { fallbackCover } from './player-assets.js';
-import { createPlayerView, svg } from './player-view.js';
+import { createPlayerView, menuButton, menuText, svg } from './player-view.js';
 import { hints, isLanguage, labels } from './strings.js';
 
 export type { Manifest, Playlist, Track } from './manifest.js';
@@ -33,13 +33,7 @@ interface PointerGesture {
   id: number;
   x: number;
   y: number;
-  disc: boolean;
   longPress: boolean;
-}
-
-interface MenuPosition {
-  x: number;
-  y: number;
 }
 
 type MenuView = 'main' | 'lists' | number;
@@ -72,7 +66,7 @@ export class ZsPlayer extends HTMLElement {
   private displayedProgress?: string;
   private pendingResume?: number;
   private lastSaved = 0;
-  private menuState?: MenuPosition & { view: MenuView };
+  private menuView?: MenuView;
   private gesture?: PointerGesture;
   private suppressTouchUntil = 0;
   private leaveTimer?: number;
@@ -144,12 +138,11 @@ export class ZsPlayer extends HTMLElement {
     }
     this.updateTrackLabels();
     this.updatePlayback();
-    if (this.menuState) this.openMenu(this.menuState, this.menuState.view);
   }
 
   private bind(signal: AbortSignal) {
     const options = { signal };
-    const { cover, disc, info, menu, next, previous, seek } = this.view;
+    const { cover, disc, info, menu, menuBack, menuClose, next, previous, seek } = this.view;
 
     this.addEventListener('pointerenter', (event) => {
       if (event.pointerType !== 'touch') this.expand(true);
@@ -171,37 +164,35 @@ export class ZsPlayer extends HTMLElement {
       });
     }, options);
     disc.addEventListener('click', (event) => {
-      if (event.detail && (this.gesture?.longPress || performance.now() < this.suppressTouchUntil)) {
-        this.suppressTouchUntil = 0;
-        return;
-      }
+      if (event.detail && (this.gesture?.longPress || performance.now() < this.suppressTouchUntil)) return;
       if (this.audio.paused) void this.play();
       else this.audio.pause();
     }, options);
     for (const target of [disc, info]) {
-      target.addEventListener('contextmenu', (event) => {
-        event.preventDefault();
-        if (this.gesture || performance.now() < this.suppressTouchUntil) return;
+      const activate = () => {
         if (target === disc) {
           this.toggleLock();
+          this.closeMenu();
         } else {
-          const rect = info.getBoundingClientRect();
-          const x = event.clientX || rect.left;
-          const y = event.clientY || rect.top;
-          this.openMenu({ x, y });
+          this.openMenu();
         }
+      };
+      target.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        // Touch uses our own timer. Some browsers also dispatch a context menu on release.
+        if (event.pointerType === 'touch' || this.gesture || performance.now() < this.suppressTouchUntil) return;
+        activate();
       }, options);
       target.addEventListener('pointerdown', (event) => {
-        if (this.gesture || event.pointerType === 'mouse' || event.button !== 0) return;
+        if (this.gesture || !event.isPrimary || event.pointerType === 'mouse' || event.button !== 0) return;
         if (target === info && event.target instanceof Element && event.target.closest('input, button')) return;
-        const gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, disc: target === disc, longPress: false };
+        const gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, longPress: false };
         this.gesture = gesture;
         this.suppressTouchUntil = 0;
         this.pressTimer = window.setTimeout(() => {
           gesture.longPress = true;
-          if (gesture.disc) this.toggleLock();
-          else this.openMenu(gesture);
-        }, 550);
+          activate();
+        }, 480);
       }, options);
     }
     window.addEventListener('pointermove', (event) => {
@@ -229,10 +220,12 @@ export class ZsPlayer extends HTMLElement {
     }, options);
     window.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
-      this.closeMenu(true);
-      this.expand(false);
+      if (!menu.hidden) this.closeMenu(true);
+      else this.expand(false);
     }, options);
     window.addEventListener('resize', () => this.closeMenu(), options);
+    menuBack.addEventListener('click', () => this.openMenu(this.menuView === 'lists' ? 'main' : 'lists'), options);
+    menuClose.addEventListener('click', () => this.closeMenu(true), options);
     menu.addEventListener('keydown', (event) => this.moveMenuFocus(event), options);
 
     this.audio.addEventListener('play', () => this.updatePlayback(), options);
@@ -262,7 +255,10 @@ export class ZsPlayer extends HTMLElement {
     const dy = event.clientY - gesture.y;
     const swipe = event.type === 'pointerup' && Math.abs(dx) > 28 && Math.abs(dx) > Math.abs(dy);
     if (gesture.longPress || swipe) this.suppressTouchUntil = performance.now() + 400;
-    if (swipe && !gesture.longPress) this.expand(dx < 0);
+    if (swipe && !gesture.longPress && !this.locked) {
+      this.closeMenu();
+      this.expand(dx < 0);
+    }
   }
 
   private expand(value: boolean) {
@@ -451,16 +447,18 @@ export class ZsPlayer extends HTMLElement {
   }
 
   private updateTrackLabels() {
-    const { artist, disc, next, previous, seek, title } = this.view;
+    const { artist, disc, next, previous, seek, title, trackLabel } = this.view;
     const track = this.track;
     const strings = this.strings;
     title.textContent = this.status === 'ready' ? track?.title || strings.empty : strings[this.status];
     artist.textContent = track?.artist ? ` · ${track.artist}` : '';
+    trackLabel.title = trackLabel.textContent ?? '';
     disc.title = hints[this.language];
     seek.setAttribute('aria-label', strings.seek);
     previous.setAttribute('aria-label', strings.previous);
     next.setAttribute('aria-label', strings.next);
     this.updateProgress();
+    if (this.menuView !== undefined) this.openMenu(this.menuView);
   }
 
   private updatePlayback() {
@@ -492,6 +490,7 @@ export class ZsPlayer extends HTMLElement {
     }
     const line = lyricAt(this.lyrics, current);
     if (this.displayedLyric !== line) {
+      lyric.title = line;
       if (line) {
         lyric.textContent = line;
         lyric.removeAttribute('aria-label');
@@ -544,97 +543,145 @@ export class ZsPlayer extends HTMLElement {
     }
   }
 
-  private openMenu(point: MenuPosition, view: MenuView = 'main') {
+  private openMenu(view: MenuView = 'main') {
     window.clearTimeout(this.leaveTimer);
-    const { menu } = this.view;
+    this.hideNotice();
+    const { info, menu, menuBack, menuBody, menuClose, menuHeading } = this.view;
     const strings = this.strings;
-    const content = document.createDocumentFragment();
-    const addButton = (label: string, activate: () => void, checked?: boolean) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.textContent = label;
-      button.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemradio');
-      if (checked !== undefined) button.setAttribute('aria-checked', String(checked));
-      button.addEventListener('click', activate);
-      content.append(button);
-    };
-    const addLabel = (className: string, label = '') => {
-      const element = document.createElement('div');
-      element.className = className;
-      element.textContent = label;
-      content.append(element);
-    };
+    const list = typeof view === 'number' ? this.playlists[view] : undefined;
+    if (typeof view === 'number' && !list) return;
+
+    this.menuView = view;
+    menuBack.hidden = view === 'main';
+    menuBack.setAttribute('aria-label', strings.back);
+    menuClose.setAttribute('aria-label', strings.closeMenu);
+    menuHeading.textContent = view === 'main' ? strings.modes : list?.title || strings.lists;
+    menuHeading.title = menuHeading.textContent;
+    menuBody.replaceChildren();
 
     if (view === 'main') {
-      addLabel('menu-heading', strings.modes);
-      for (const mode of playbackModes) {
-        addButton(strings[mode], () => {
-          this.mode = mode;
-          this.save();
-          this.openMenu(point);
-        }, this.mode === mode);
-      }
-      addLabel('separator');
-      addButton(`${strings.lists} ›`, () => this.openMenu(point, 'lists'));
-      const source = this.resolve(this.track?.source);
-      if (source && /^https?:/i.test(source)) {
-        const link = document.createElement('a');
-        link.className = 'credit';
-        link.href = source;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.setAttribute('role', 'menuitem');
-        link.textContent = `${this.track?.credit || this.track?.artist || ''} ↗`;
-        content.append(link);
-      }
+      this.renderMenuMain();
     } else if (view === 'lists') {
-      addButton(`‹ ${strings.back}`, () => this.openMenu(point));
-      this.playlists.forEach((list, index) => {
-        addButton(list.title, () => this.openMenu(point, index), this.listIndex === index);
+      this.playlists.forEach((playlist, index) => {
+        const button = menuButton(() => this.openMenu(index), this.listIndex === index);
+        button.innerHTML = svg('playlists');
+        button.append(menuText('menu-label', playlist.title), menuText('menu-detail', String(playlist.tracks.length)));
+        button.insertAdjacentHTML('beforeend', svg('forward'));
+        button.title = playlist.title;
+        menuBody.append(button);
       });
-    } else {
-      const list = this.playlists[view];
-      if (!list) return;
-      addButton(`‹ ${strings.lists}`, () => this.openMenu(point, 'lists'));
-      addLabel('menu-heading', list.title);
+    } else if (list) {
       list.tracks.forEach((track, index) => {
-        const label = track.artist ? `${track.title} · ${track.artist}` : track.title;
-        addButton(label, () => {
+        const selected = this.listIndex === view && this.trackIndex === index;
+        const button = menuButton(() => {
           this.closeMenu(true);
           this.listIndex = view;
           this.trackIndex = index;
           this.loadTrack(true);
-        }, this.listIndex === view && this.trackIndex === index);
+        }, selected);
+        const text = menuText('menu-label menu-track', '');
+        text.append(menuText('menu-song', track.title));
+        if (track.artist) text.append(menuText('menu-artist', ` · ${track.artist}`));
+        button.title = text.textContent;
+        button.append(menuText('track-number', String(index + 1).padStart(2, '0')), text);
+        if (selected) button.insertAdjacentHTML('beforeend', svg('check'));
+        menuBody.append(button);
       });
     }
 
-    this.menuState = { x: point.x, y: point.y, view };
-    menu.replaceChildren(content);
     menu.hidden = false;
-    menu.scrollTop = 0;
-    const rect = menu.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(point.x, window.innerWidth - rect.width - 8))}px`;
-    menu.style.top = `${Math.max(8, Math.min(point.y - rect.height, window.innerHeight - rect.height - 8))}px`;
-    menu.querySelector('button')?.focus({ preventScroll: true });
+    info.setAttribute('aria-expanded', 'true');
+    this.positionMenu();
+    menuBody.scrollTop = 0;
+    const active = menuBody.querySelector<HTMLButtonElement>('button[aria-checked="true"]') ?? menuBody.querySelector('button');
+    if (active) {
+      active.focus({ preventScroll: true });
+      if (active.offsetTop + active.offsetHeight > menuBody.clientHeight) {
+        menuBody.scrollTop = active.offsetTop - (menuBody.clientHeight - active.offsetHeight) / 2;
+      }
+    }
+  }
+
+  private positionMenu() {
+    const { menu } = this.view;
+    const anchor = this.getBoundingClientRect();
+    const below = window.innerHeight - anchor.bottom;
+    const margin = 8;
+    const gap = 12;
+    menu.toggleAttribute('data-below', below > anchor.top);
+    menu.style.maxHeight = `${Math.min(400, Math.max(anchor.top, below) - margin - gap)}px`;
+    const rightEdge = Math.min(window.innerWidth - margin, Math.max(anchor.right, menu.offsetWidth + margin));
+    menu.style.right = `${anchor.right - rightEdge}px`;
+  }
+
+  private renderMenuMain() {
+    const { menuBody } = this.view;
+    const strings = this.strings;
+    const modes = document.createElement('div');
+    modes.className = 'modes';
+    modes.setAttribute('role', 'group');
+    modes.setAttribute('aria-label', strings.modes);
+    for (const mode of playbackModes) {
+      const button = menuButton(() => {
+        this.mode = mode;
+        this.save();
+        for (const item of modes.children) item.setAttribute('aria-checked', String(item === button));
+      }, this.mode === mode);
+      button.innerHTML = svg(mode);
+      button.title = strings[mode];
+      button.append(menuText('mode-label', strings[mode]));
+      modes.append(button);
+    }
+    menuBody.append(modes);
+
+    const lists = menuButton(() => this.openMenu('lists'));
+    const current = this.playlists[this.listIndex];
+    lists.innerHTML = svg('playlists');
+    lists.append(menuText('menu-label', strings.lists));
+    if (current) {
+      lists.title = current.title;
+      lists.append(menuText('menu-detail', current.title));
+      lists.insertAdjacentHTML('beforeend', svg('forward'));
+    } else {
+      lists.disabled = true;
+      lists.append(menuText('menu-detail', this.status === 'ready' ? strings.empty : strings[this.status]));
+    }
+    menuBody.append(lists);
+
+    const source = this.resolve(this.track?.source);
+    if (source && /^https?:/i.test(source)) {
+      const link = document.createElement('a');
+      link.className = 'credit';
+      link.href = source;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.setAttribute('role', 'menuitem');
+      link.title = this.track?.credit || this.track?.artist || new URL(source).hostname;
+      link.append(menuText('credit-label', link.title));
+      link.insertAdjacentHTML('beforeend', svg('external'));
+      menuBody.append(link);
+    }
   }
 
   private moveMenuFocus(event: KeyboardEvent) {
     const { key } = event;
-    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
-    const items = [...this.view.menu.querySelectorAll<HTMLElement>('button, a[href]')];
+    const forward = key === 'ArrowDown' || key === 'ArrowRight';
+    if (!forward && key !== 'ArrowUp' && key !== 'ArrowLeft' && key !== 'Home' && key !== 'End') return;
+    const items = [...this.view.menu.querySelectorAll<HTMLElement>('button:not([hidden], :disabled), a[href]')];
     const current = items.findIndex((item) => item === this.root.activeElement);
     const index = key === 'Home' ? 0 : key === 'End' ? items.length - 1
-      : (current + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      : (current + (forward ? 1 : -1) + items.length) % items.length;
     items[index]?.focus();
     event.preventDefault();
   }
 
   private closeMenu(restoreFocus = false) {
-    if (!this.menuState) return;
+    if (this.menuView === undefined) return;
     const hadFocus = this.view.menu.contains(this.root.activeElement);
-    this.menuState = undefined;
+    this.menuView = undefined;
     this.view.menu.hidden = true;
-    this.view.menu.replaceChildren();
+    this.view.info.setAttribute('aria-expanded', 'false');
+    this.view.menuBody.replaceChildren();
     if (restoreFocus && hadFocus) this.view.disc.focus({ preventScroll: true });
     if (!this.matches(':hover') && !this.root.activeElement?.matches(':focus-visible')) this.expand(false);
   }

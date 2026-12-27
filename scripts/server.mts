@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { scanMusic } from './music.mjs';
+import { playerAssets } from './assets.mjs';
 
 const project = fileURLToPath(new URL('../../', import.meta.url));
 const preview = process.argv.includes('--dist');
@@ -68,6 +69,16 @@ http.createServer(async (request, response) => {
 
   try {
     const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
+    // Development requests use the latest source assets; production keeps its self-contained build.
+    if (!preview && pathname === '/src/player-assets.js') {
+      const body = await playerAssets();
+      response.writeHead(200, {
+        'Content-Type': contentTypes['.js'] ?? 'text/javascript; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        'Cache-Control': 'no-cache',
+      }).end(head ? undefined : body);
+      return;
+    }
     if (!preview && pathname === '/music/data.json') {
       const body = JSON.stringify(await scanMusic(musicRoot));
       response.writeHead(200, {
